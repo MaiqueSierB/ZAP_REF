@@ -19,6 +19,7 @@ import { enviarLembretes } from './lembretes.js';
 import { tratarRoleta, COMANDOS_ROLETA } from './roleta.js';
 import path from 'node:path';
 import { rotaWrapped, tratarWrapped, verificarWrapped, COMANDOS_WRAPPED } from './wrapped.js';
+import { verificarFantasy } from './fantasy.js';
 
 // A biblioteca de criptografia do WhatsApp imprime as chaves da sessão no log ("Closing session: {...}").
 // Isso é sensível e só polui o log da Hostinger: descarta essas linhas.
@@ -115,6 +116,7 @@ async function conectar() {
                 verificarEpic(sock).catch(e => console.error('Jogos grátis:', e.message));
                 verificarWrapped(sock).catch(e => console.error('Wrapped:', e.message));
                 anunciarCampeao(sock).catch(e => console.error('Gym Rats:', e.message));
+                verificarFantasy(sock).catch(e => console.error('Fantasy:', e.message));
             };
             setTimeout(checar, 10_000);
             if (!globalThis.timerAniversarios) globalThis.timerAniversarios = setInterval(checar, 30 * 60_000);

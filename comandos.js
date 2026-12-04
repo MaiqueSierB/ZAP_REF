@@ -7,6 +7,7 @@ import config from './config.js';
 import { identificarTime } from './times.js';
 import { buscarGratis, textoGratis } from './epic.js';
 import * as lembretes from './lembretes.js';
+import * as fantasy from './fantasy.js';
 
 const P = config.prefixo;
 const fmtNota = n => (n == null ? '—' : Number(n).toFixed(1));
@@ -31,6 +32,12 @@ ${P}top filmes — os mais bem avaliados do grupo
 ${P}onde <nome> — em qual streaming está
 ${P}recomenda <filme> — filmes parecidos com um que você curtiu
 ${P}assistir <filme> — põe na sua lista "quero ver" · ${P}lista — ver · ${P}tirar <filme> — tirar
+
+*🎟️ Fantasy de estreias*
+${P}fantasy — lista das estreias do próximo mês e seu time (sai no dia 20)
+${P}escalar <número> — põe o filme no seu time, até 5 (ex.: ${P}escalar 1 4 7)
+${P}capitao <número> — seu capitão vale 2x · ${P}fantasy tirar <número> — tira do time
+${P}fantasy ranking — quem está ganhando (pontos = nota do filme no TMDB)
 
 *🎮 Jogos*
 ${P}game <nome> — procura o jogo
@@ -297,6 +304,22 @@ export async function tratar(texto, remetente, chatId) {
                     .map(([time, gente]) => `*${time}*: ${gente.join(', ')}`).join('\n') +
                 `\n\nSó jogos desses times geram aviso de gol. Escolha o seu: *${P}meutime <time>*`;
         }
+        case 'fantasy': case 'fantasia': {
+            const [sub, ...mais] = resto;
+            const s2 = (sub || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            if (['ranking', 'rank', 'placar'].includes(s2)) return fantasy.ranking();
+            if (!quem && s2) return precisaVinculo;
+            if (['escalar', 'escolher', 'add'].includes(s2)) return fantasy.escalar(quem.discord_id, mais);
+            if (['capitao', 'cap'].includes(s2)) return fantasy.escalar(quem.discord_id, mais, true);
+            if (['tirar', 'remover', 'tira'].includes(s2)) return fantasy.tirar(quem.discord_id, mais.join(' '));
+            return fantasy.resumo(quem?.discord_id);
+        }
+        case 'escalar':
+            if (!quem) return precisaVinculo;
+            return fantasy.escalar(quem.discord_id, resto);
+        case 'capitao':
+            if (!quem) return precisaVinculo;
+            return fantasy.escalar(quem.discord_id, resto, true);
         case 'assistir': case 'querover':
             if (!quem) return precisaVinculo;
             return extras.assistir(quem.discord_id, arg);
