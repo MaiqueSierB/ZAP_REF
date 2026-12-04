@@ -12,7 +12,7 @@ import { pegarTrava } from './trava.js';
 import { postarEventos } from './aovivo.js';
 import { verificarRetro } from './retro.js';
 import { verificarEpic } from './epic.js';
-import { tratarGym, ativarGym, anunciarCampeao, grupoGym, COMANDOS_GYM, PERMITIDOS_NO_GRUPO_GYM, AJUDA_GYM } from './gym.js';
+import { tratarGym, ativarGym, anunciarCampeao, anunciarResumo, grupoGym, COMANDOS_GYM, PERMITIDOS_NO_GRUPO_GYM, AJUDA_GYM } from './gym.js';
 import { tratarFigurinha, tratarPrint, lembrarNome, COMANDOS_FIGURINHA, COMANDOS_PRINT } from './figurinha.js';
 import { tratarEnquete, COMANDOS_ENQUETE } from './enquete.js';
 import { enviarLembretes } from './lembretes.js';
@@ -20,6 +20,7 @@ import { tratarRoleta, COMANDOS_ROLETA } from './roleta.js';
 import path from 'node:path';
 import { rotaWrapped, tratarWrapped, verificarWrapped, COMANDOS_WRAPPED } from './wrapped.js';
 import { verificarFantasy } from './fantasy.js';
+import { verificarBolao } from './bolaozap.js';
 
 // A biblioteca de criptografia do WhatsApp imprime as chaves da sessão no log ("Closing session: {...}").
 // Isso é sensível e só polui o log da Hostinger: descarta essas linhas.
@@ -116,6 +117,7 @@ async function conectar() {
                 verificarEpic(sock).catch(e => console.error('Jogos grátis:', e.message));
                 verificarWrapped(sock).catch(e => console.error('Wrapped:', e.message));
                 anunciarCampeao(sock).catch(e => console.error('Gym Rats:', e.message));
+                anunciarResumo(sock).catch(e => console.error('Gym Rats (resumo):', e.message));
                 verificarFantasy(sock).catch(e => console.error('Fantasy:', e.message));
             };
             setTimeout(checar, 10_000);
@@ -123,6 +125,9 @@ async function conectar() {
             // Avisos de gol/fim de jogo (gerados pelo bot do bolão) a cada 10s
             if (!globalThis.timerLembretes) globalThis.timerLembretes = setInterval(
                 () => enviarLembretes(sock).catch(e => console.error('Lembretes:', e.message)), 20_000);
+            // Bolão: lembrete 1h antes, campeão da temporada e temporada nova (de 5 em 5 min)
+            if (!globalThis.timerBolao) globalThis.timerBolao = setInterval(
+                () => verificarBolao(sock).catch(e => console.error('Bolão:', e.message)), 5 * 60_000);
             if (!globalThis.timerAoVivo) globalThis.timerAoVivo = setInterval(
                 () => postarEventos(sock).catch(e => console.error('Avisos de jogo:', e.message)), 10_000);
         }

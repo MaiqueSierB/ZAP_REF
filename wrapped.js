@@ -104,6 +104,31 @@ function bolao(ano) {
     return { temporada, ranking };
 }
 
+// Fantasy de estreias do ano (tabelas do RMDB): meses jogados, pontos e títulos por pessoa; campeão de cada mês
+const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+function fantasy(ano) {
+    try {
+        const finais = all('rmdb', 'SELECT temporada, resultado FROM fantasy_final WHERE temporada LIKE ? ORDER BY temporada', `${ano}-%`)
+            .map(r => ({ temporada: r.temporada, tabela: JSON.parse(r.resultado) }));
+        const pessoas = new Map(all('rmdb', 'SELECT discord_id, COUNT(DISTINCT temporada) AS meses FROM fantasy_picks WHERE temporada LIKE ? GROUP BY discord_id', `${ano}-%`)
+            .map(r => [r.discord_id, { meses: r.meses, pontos: 0, titulos: 0, melhor: null }]));
+        for (const f of finais) {
+            f.tabela.forEach((r, i) => {
+                const p = pessoas.get(r.id) ?? { meses: 1, pontos: 0, titulos: 0, melhor: null };
+                p.pontos = Math.round((p.pontos + r.pts) * 10) / 10;
+                if (i === 0 && r.pts > 0) p.titulos++;
+                p.melhor = p.melhor == null ? i + 1 : Math.min(p.melhor, i + 1);
+                pessoas.set(r.id, p);
+            });
+        }
+        const campeoes = finais.filter(f => f.tabela[0]?.pts > 0)
+            .map(f => ({ mes: MESES_CURTOS[Number(f.temporada.slice(5, 7)) - 1], id: f.tabela[0].id, pts: f.tabela[0].pts }));
+        return { pessoas, campeoes };
+    } catch {
+        return { pessoas: new Map(), campeoes: [] };   // RMDB sem as tabelas do fantasy
+    }
+}
+
 // Uso dos comandos no Zap, agrupado por tipo
 const TIPOS_USO = {
     figurinhas: ['figurinha', 'fig', 'f', 'sticker', 's', 'print', 'citar', 'quote'],
@@ -180,6 +205,7 @@ export function calcular(ano = anoWrapped()) {
     const filmes = avaliacoes('rmdb', 'votos_filmes', 'avaliacoes_filmes', 'movie_id', true);
     const jogos = avaliacoes('rgdb', 'votos_jogos', 'avaliacoes_jogos', 'game_id', false);
     const b = bolao(ano);
+    const fan = fantasy(ano);
     const usoAno = uso(ano);
 
     // Nome: o do vínculo do Zap (nome do Discord), senão o do bot de aniversários, senão o usuário dos votos
@@ -190,7 +216,7 @@ export function calcular(ano = anoWrapped()) {
     const xp = new Map(all('rgdb', 'SELECT user_id, username, xp, level FROM usuarios').map(r => [r.user_id, r]));
     const times = new Map(all('bolao', 'SELECT discord_id, time_nome FROM times_favoritos').map(r => [r.discord_id, r.time_nome]));
 
-    const ids = new Set([...filmes.pessoas.keys(), ...jogos.pessoas.keys(), ...b.ranking.map(r => r.user_id),
+    const ids = new Set([...filmes.pessoas.keys(), ...jogos.pessoas.keys(), ...b.ranking.map(r => r.user_id), ...fan.pessoas.keys(),
         ...[...usoAno.keys()].filter(q => !q.includes('@')), ...[...xp.keys()].filter(id => xp.get(id).xp > 0 || xp.get(id).level > 1)]);
 
     const pessoas = [...ids].map(id => {
@@ -204,6 +230,7 @@ export function calcular(ano = anoWrapped()) {
             filmes: f, jogos: j,
             xp: xp.get(id),
             bolao: b.ranking.find(r => r.user_id === id),
+            fantasy: fan.pessoas.get(id),
             time: times.get(id),
             aniversario: aniversarios.get(id)?.birthday,
             uso: usoAno.get(id),
@@ -212,7 +239,7 @@ export function calcular(ano = anoWrapped()) {
             divergencia: divs.length ? divs.reduce((s, x) => s + x.divergencia, 0) / divs.length : null,
             premios: []
         };
-    }).filter(p => p.notasDadas || p.bolao || p.uso || p.xp)
+    }).filter(p => p.notasDadas || p.bolao || p.uso || p.xp || p.fantasy)
         .sort((a, c) => (c.notasDadas + (c.bolao?.palpites ?? 0)) - (a.notasDadas + (a.bolao?.palpites ?? 0)));
 
     const premios = darPremios(pessoas);
@@ -221,7 +248,7 @@ export function calcular(ano = anoWrapped()) {
     return {
         ano,
         previa: new Date().getMonth() < 11 && ano === new Date().getFullYear(),
-        filmes, jogos, bolao: b, pessoas, premios,
+        filmes, jogos, bolao: b, fantasy: { campeoes: fan.campeoes }, pessoas, premios,
         totalNotas: filmes.totalVotos + jogos.totalVotos,
         totalPalpites: b.ranking.reduce((s, r) => s + r.palpites, 0),
         totalUso: [...usoAno.values()].reduce((s, u) => s + u.total, 0)
@@ -501,6 +528,15 @@ ${p.xp ? `<p><span class="tag">Nível ${p.xp.level} no RGDB</span></p>` : ''}`))
 ${p.time ? `<p style="margin-top:18px">Coração: <b>${esc(p.time)}</b></p>` : ''}`));
     }
 
+    if (p.fantasy) {
+        const f = p.fantasy;
+        s.push(slide(i++, `<div class="k">Fantasy de estreias</div>${numero(f.pontos, 1)}<h2>pontos no ano</h2>
+<div class="grid"><div class="card">${numero(f.meses)}<small>${f.meses > 1 ? 'meses jogados' : 'mês jogado'}</small></div>
+<div class="card">${numero(f.titulos)}<small>${f.titulos === 1 ? 'título' : 'títulos'}</small></div>
+${f.melhor ? `<div class="card">${numero(f.melhor)}<small>melhor colocação</small></div>` : ''}</div>
+${f.titulos ? '<p style="margin-top:18px">Olho bom pra estreia. 🍿</p>' : ''}`));
+    }
+
     if (p.uso?.total) {
         const u = p.uso;
         const itens = [['figurinhas', 'figurinhas'], ['sorteios', 'sorteios'], ['enquetes', 'enquetes'], ['lembretes', 'lembretes'], ['transmissoes', 'salas no Anti Janja']]
@@ -547,6 +583,13 @@ export function paginaGrupo(d) {
         s.push(slide(i++, `<div class="k">Bolão ${d.bolao.temporada}</div><h2>${d.previa ? 'Classificação até agora' : 'Classificação final'}</h2><ul class="lista">${d.bolao.ranking.slice(0, 8).map(r => {
             const p = d.pessoas.find(x => x.id === r.user_id);
             return `<li><span class="pos">${r.posicao}</span><span>${esc(p?.nome ?? r.nome)}</span><span class="nota">${r.pontos} pts</span></li>`;
+        }).join('')}</ul>`));
+    }
+
+    if (d.fantasy?.campeoes.length) {
+        s.push(slide(i++, `<div class="k">Fantasy de estreias</div><h2>Campeões de cada mês</h2><ul class="lista">${d.fantasy.campeoes.map(c => {
+            const p = d.pessoas.find(x => x.id === c.id);
+            return `<li><span class="pos" style="width:auto;padding:0 8px">${c.mes}</span><span>${esc(p?.nome ?? 'Alguém')}</span><span class="nota">${n1(c.pts)} pts</span></li>`;
         }).join('')}</ul>`));
     }
 
