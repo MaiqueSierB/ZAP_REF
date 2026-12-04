@@ -1,5 +1,5 @@
 // Avisos automáticos do bolão no grupo do Regresso (lê o banco do bolão; estado guardado no banco do Zap):
-//   • lembrete ~1h antes dos jogos, marcando quem participa do bolão, vinculou o Zap e ainda não palpitou
+//   • lembrete ~1h antes dos jogos, marcando só quem já palpitou nesta temporada, vinculou o Zap e ainda não palpitou nesses jogos
 //   • campeão e pódio quando a temporada termina
 //   • aviso de temporada nova (ranking zerado)
 import config from './config.js';
@@ -25,9 +25,9 @@ export function lembreteUmaHora(agora = Date.now()) {
         .filter(j => !getEstado(`bolao_lembrete_${j.id}`));
     if (!jogos.length) return null;
     for (const j of jogos) setEstado(`bolao_lembrete_${j.id}`, new Date(agora).toISOString());
-    // Participantes desta temporada ou da anterior, que vincularam o Zap
-    const participantes = d.prepare(`SELECT DISTINCT p.user_id FROM palpites p JOIN jogos j ON j.id = p.jogo_id WHERE j.temporada >= ?`)
-        .all((temporadaAtual(d) ?? 0) - 1).map(r => r.user_id);
+    // Só quem já palpitou nesta temporada (e vinculou o Zap): quem não joga o bolão não é marcado
+    const participantes = d.prepare(`SELECT DISTINCT p.user_id FROM palpites p JOIN jogos j ON j.id = p.jogo_id WHERE j.temporada = ?`)
+        .all(temporadaAtual(d)).map(r => r.user_id);
     const palpitou = d.prepare('SELECT 1 FROM palpites WHERE jogo_id = ? AND user_id = ?');
     const faltam = participantes.filter(uid => jogos.some(j => !palpitou.get(j.id, uid))).map(jidDe).filter(Boolean);
     if (!faltam.length) return null;   // todo mundo palpitou: não precisa encher o grupo
