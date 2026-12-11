@@ -143,7 +143,7 @@ export async function ativarGym(sock, msg, ids, config) {
 
 export const AJUDA_GYM = '🏋️ *Gym Rats*\nManda a foto do treino com a legenda *!treino* (dá pra escrever o que treinou: *!treino perna*) — 1 treino por dia = 1 ponto, no máximo 5 por semana (seg a dom)\n*!gym* — ranking do ciclo (26 a 25) e sequências 🔥\n*!apagartreino* — apaga o check-in de hoje\n*!site* — página com ranking e mural de fotos (pede a senha do grupo)';
 
-// Campeão do mês no grupo do Gym Rats (dia 1, 9h)
+// Campeão do ciclo no grupo do Gym Rats (dia 26, 9h)
 export async function anunciarCampeao(sock) {
     const grupo = grupoGym();
     if (!grupo) return;
@@ -151,6 +151,44 @@ export async function anunciarCampeao(sock) {
     if (!c) return;
     const top = c.ranking.slice(0, 5).map(r => `${r.posicao <= 3 ? ['🥇', '🥈', '🥉'][r.posicao - 1] : `${r.posicao}.`} *${r.nome}* — ${r.pontos} treinos`).join('\n');
     await sock.sendMessage(grupo, { text: `🏆 *Gym Rats — ciclo ${nomeCiclo(c.ciclo)}*\nCampeão: *${c.ranking[0].nome}* com ${c.ranking[0].pontos} treinos!\n\n${top}\n\nO ranking zerou: bora pro ciclo novo 💪` });
+}
+
+// ---------- Resumo semanal (domingo, a partir das 20h, no grupo do treino) ----------
+const naSemana = (userId, sem) => db.prepare('SELECT COUNT(*) AS n FROM checkins WHERE user_id = ? AND dia BETWEEN ? AND ?').get(userId, sem.inicio, sem.fim).n;
+// Semanas seguidas com a semana cheia (5/5), contando a semana dada
+export function semanasCheias(userId, sem = semanaDe()) {
+    let n = 0;
+    let s = sem;
+    while (naSemana(userId, s) >= MAX_SEMANA) { n++; s = semanaDe(somar(s.inicio, -7)); }
+    return n;
+}
+
+export function resumoSemanal(agora = new Date()) {
+    const dia = hoje(agora);
+    const hora = Number(agora.toLocaleString('en-US', { timeZone: 'America/Sao_Paulo', hour: 'numeric', hour12: false }));
+    if (new Date(`${dia}T12:00:00Z`).getUTCDay() !== 0 || hora < 20) return null;
+    const sem = semanaDe(dia);
+    if (db.prepare('SELECT 1 FROM estado WHERE chave = ?').get(`resumo_${sem.inicio}`)) return null;
+    db.prepare('INSERT OR REPLACE INTO estado (chave, valor) VALUES (?, ?)').run(`resumo_${sem.inicio}`, dia);
+    const semana = db.prepare(`SELECT user_id, MAX(nome) AS nome, COUNT(*) AS n FROM checkins WHERE dia BETWEEN ? AND ?
+        GROUP BY user_id ORDER BY n DESC, MAX(dia) ASC`).all(sem.inicio, sem.fim);
+    if (!semana.length) return '😴 *Gym Rats — resumo da semana*\nNinguém marcou treino essa semana. Segunda zera: bora? 💪';
+    const linhas = semana.map(r => {
+        const cheias = r.n >= MAX_SEMANA ? semanasCheias(r.user_id, sem) : 0;
+        return `${r.n >= MAX_SEMANA ? '🔥' : '•'} *${r.nome}* — ${r.n}/${MAX_SEMANA}${cheias >= 2 ? ` (${cheias} semanas cheias seguidas)` : ''}`;
+    });
+    const ciclo = rankingMes(cicloDe(dia));
+    const lider = ciclo[0] ? `\n\n🏆 Liderando o ciclo ${nomeCiclo(cicloDe(dia))}: *${ciclo[0].nome}* com ${ciclo[0].pontos} treinos` : '';
+    const total = semana.reduce((t, r) => t + r.n, 0);
+    return `📊 *Gym Rats — semana de ${dm(sem.inicio)} a ${dm(sem.fim)}*\n${total} treinos de ${semana.length} pessoa${semana.length > 1 ? 's' : ''}\n\n` +
+        `${linhas.join('\n')}${lider}\n\nSegunda o contador da semana zera. Bora! 💪`;
+}
+
+export async function anunciarResumo(sock) {
+    const grupo = grupoGym();
+    if (!grupo) return;
+    const texto = resumoSemanal();
+    if (texto) await sock.sendMessage(grupo, { text: texto });
 }
 
 export async function tratarGym(sock, msg, ids, texto) {
