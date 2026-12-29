@@ -248,6 +248,10 @@ async function conectar() {
 
 // Servidor HTTP: páginas do Wrapped e, no resto, o health check (a hospedagem precisa de uma porta respondendo).
 http.createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     try {
         if (await rotaWrapped(req, res)) return;
     } catch (e) {
